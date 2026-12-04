@@ -1270,9 +1270,10 @@ class SupabaseStore {
     const {data,error}=await this.client.rpc("v295_get_legacy_score_status",{p_proposal_id:id});
     if(error)throw error;if(!data?.proposal||typeof data.allowed!=="boolean")throw new Error("기존 심사점수 조회 응답을 확인하지 못했습니다.");return data;
   }
-  async saveLegacyScore(id,input) {
+  async saveLegacyScore(id,input,committee=null) {
     const c=validateLegacyScoreInput(input);
-    const {data,error}=await this.client.rpc("v295_save_legacy_score",{p_proposal_id:id,p_score:c.score,p_result:c.result,p_basis:c.basis,p_reason:c.reason,p_expected_updated_at:c.expectedUpdatedAt});
+    const {data,error}=committee?await this.client.rpc("v2922_save_review_with_committee",{p_proposal_id:id,p_kind:"legacy",p_review_input:{score:c.score,result:c.result,basis:c.basis,reason:c.reason,expected_updated_at:c.expectedUpdatedAt},p_member_ids:committee.memberIds,p_expected_revision:committee.revision,p_expected_review_token:committee.reviewToken}):await this.client.rpc("v295_save_legacy_score",{p_proposal_id:id,p_score:c.score,p_result:c.result,p_basis:c.basis,p_reason:c.reason,p_expected_updated_at:c.expectedUpdatedAt});
+    if(!error&&committee&&(data?.committee?.state!=="confirmed"||data?.committee?.revision!==committee.revision+1))throw new Error("저장 결과를 재조회하세요. 중복 저장하지 마세요.");
     if(error)throw error;if(!data?.proposal)throw new Error("기존 심사점수 저장 결과를 확인하지 못했습니다.");return data;
   }
 
@@ -1352,12 +1353,14 @@ class SupabaseStore {
 
   async saveSecondEvaluation(id, evaluation, reviewPatch, options = {}) {
     validateThirdReview(evaluation, reviewPatch, options);
-    const { data, error } = await this.client.rpc("v291_save_third_review", {
+    const committee=options.committee;
+    const { data, error } = committee?await this.client.rpc("v2922_save_review_with_committee",{p_proposal_id:id,p_kind:"third",p_review_input:{mode:options.mode||"score",evaluation,patch:reviewPatch,expected_updated_at:options.expectedUpdatedAt,reason:options.reason},p_member_ids:committee.memberIds,p_expected_revision:committee.revision,p_expected_review_token:committee.reviewToken}):await this.client.rpc("v291_save_third_review", {
       p_mode:options.mode||"score",
       p_proposal_id:id,p_evaluation:evaluation,p_review_patch:reviewPatch,
       p_expected_updated_at:options.expectedUpdatedAt,p_reason:options.reason,
     });
     if (error) throw error;
+    if(committee&&(data?.committee?.state!=="confirmed"||data?.committee?.revision!==committee.revision+1))throw new Error("심사·위원 저장 결과를 재조회하세요. 중복 저장하지 마세요.");
     if (!data?.proposal) throw new Error("3차 평가 저장 응답을 확인하지 못했습니다. 다시 저장하지 말고 재조회하세요.");
     return normalizeProposal(data.proposal);
   }

@@ -1,7 +1,8 @@
 import { buildCeoRows, filterCeoRows, ceoSelection, assertCeoUnchanged, ceoConfirmation } from "./admin/ceo-inbox-core.js?v=2.9.7";
 import { renderCeoInbox } from "./admin/ceo-inbox-ui.js?v=2.9.7";
 import { fetchAllPages } from "./reports/report-source.js?v=2.9.6";
-import { mountLegacyScoreEditor } from "./review/legacy-score-ui.js?v=2.9.5";
+import { mountLegacyScoreEditor } from "./review/legacy-score-ui.js?v=2.9.22";
+import { getScoreCommittee, committeeConfirmation } from "./review/committee-ui.js?v=2.9.22";
 import { hasLegacyScore } from "./review/legacy-score-policy.js?v=2.9.5";
 import { mountPaidLegacyEditor } from "./review/paid-legacy-ui.js?v=2.9.4";
 import { reviewAwardPreview } from "./review/award-policy.js?v=2.9.1";
@@ -49,7 +50,7 @@ import {
   toProposalCsv,
   WORKFLOW_STATUSES,
 } from "./core.js?v=2.9.15";
-import { createStore } from "./services/store.js?v=2.9.17";
+import { createStore } from "./services/store.js?v=2.9.22";
 import {
   appendImageFiles,
   createImageSelection,
@@ -3878,11 +3879,12 @@ document.addEventListener("submit", async (event) => {
         payment_status:data.get("payment_status"),effect_amount:Number(data.get("effect_amount")||0),review_comment:data.get("review_comment")?.trim()};
       const options={mode,proposal,expectedUpdatedAt:form.dataset.expectedAt,reason:String(data.get("review_reason")||"").trim()};
       const checked=validateThirdReview(evaluation,patch,options);
-      if(!confirm(`3차 ${mode==="outcome"?"결과심사":`${checked.total}점`} · ${patch.review_result} · 지급 예정액 ${formatCurrency(checked.award.amount)} (${checked.awardBasis}${checked.awardBasisScore==null?"":` ${checked.awardBasisScore}점`})으로 ${decision.editing?"수정":"저장"}하시겠습니까?\n1·2차 점수와 전자결재 기록은 유지됩니다.`))return;
+      const committee=getScoreCommittee(form);
+      if(!confirm(`3차 ${mode==="outcome"?"결과심사":`${checked.total}점`} · ${patch.review_result} · 지급 예정액 ${formatCurrency(checked.award.amount)} (${checked.awardBasis}${checked.awardBasisScore==null?"":` ${checked.awardBasisScore}점`})으로 ${decision.editing?"수정":"저장"}하시겠습니까?\n1·2차 점수와 전자결재 기록은 유지됩니다.${committeeConfirmation(committee)}`))return;
       const button=form.querySelector("[data-review-save]");let saved=false;
       form.dataset.submitting="true";if(button)button.disabled=true;
       try {
-        const row=await store.saveSecondEvaluation(proposal.id,evaluation,patch,options);saved=true;
+        const row=await store.saveSecondEvaluation(proposal.id,evaluation,patch,{...options,committee});saved=true;
         if((mode==="score"&&Number(row.second_evaluation_total)!==checked.total)||row.third_review_mode!==mode||row.review_result!==patch.review_result||Number(row.award_amount)!==checked.award.amount)throw new Error("저장 응답이 입력한 결과와 다릅니다.");
         await refreshData();
         const confirmed=state.proposals.find(p=>p.id===proposal.id);
@@ -3890,7 +3892,7 @@ document.addEventListener("submit", async (event) => {
         if (editor && form.isConnected) {
           await renderAdminScoreCorrection(proposal.id, { firstDraft: captureCorrectionDraft($("#v281ScoreForm")), focus: "thirdCorrectionStage" });
         } else if (!editor) go("admin");
-        showToast(`3차 심사 ${decision.editing?"수정":"저장"} 완료 · ${mode==="outcome"?"결과심사":`${checked.total}점`} · ${patch.review_result}`);
+        showToast(`3차 심사 ${decision.editing?"수정":"저장"} 완료 · ${mode==="outcome"?"결과심사":`${checked.total}점`} · ${patch.review_result}${committee?" · 심사위원 저장 완료":""}`);
       } catch(error) {if(saved)throw new Error(`저장 요청 후 확인하지 못했습니다. 다시 저장하지 말고 재조회하세요. ${error.message}`);throw error;}
       finally{delete form.dataset.submitting;if(button?.isConnected)button.disabled=false;}
 

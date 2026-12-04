@@ -1,4 +1,5 @@
 import {LEGACY_RESULTS,hasLegacyScore,validateLegacyScoreInput} from './legacy-score-policy.js?v=2.9.5';
+import {getScoreCommittee,committeeConfirmation} from './committee-ui.js?v=2.9.22';
 import {awardForScore,validAwardScore} from './award-policy.js?v=2.9.1';
 const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=x=>`${Number(x||0).toLocaleString('ko-KR')}원`;
@@ -28,11 +29,12 @@ export async function mountLegacyScoreEditor({root,id,store,systemAdmin,navigate
   f.addEventListener('submit',async ev=>{ev.preventDefault();ev.stopPropagation();if(f.dataset.saving)return;
    const button=f.querySelector('[type=submit]');
    try{const checked=validateLegacyScoreInput({score:f.elements.score.value===''?null:Number(f.elements.score.value),result:f.elements.result.value,basis:f.elements.basis.value,reason:f.elements.reason.value,expectedUpdatedAt:p.updated_at,confirm:f.elements.confirm.checked});
-    if(!confirm(`${p.proposal_no}\n기존 심사 ${checked.score}점 · ${checked.result}\n지급 예정액 ${money(checked.award.amount)}\n1·2차/항목별 점수·결재기록은 유지됩니다.\n기록을 저장할까요? (대표상신은 다음 단계)`))return;
+    const committee=getScoreCommittee(f);
+    if(!confirm(`${p.proposal_no}\n기존 심사 ${checked.score}점 · ${checked.result}\n지급 예정액 ${money(checked.award.amount)}\n1·2차/항목별 점수·결재기록은 유지됩니다.\n기록을 저장할까요? (대표상신은 다음 단계)${committeeConfirmation(committee)}`))return;
     f.dataset.saving='true';button.disabled=true;button.textContent='저장·재조회 확인 중';const {award,...input}=checked;
-    await store.saveLegacyScore(id,input);const readback=await store.getLegacyScoreStatus(id);
+    await store.saveLegacyScore(id,input,committee);const readback=await store.getLegacyScoreStatus(id);
     if(!hasLegacyScore(readback.proposal)||Number(readback.proposal.score)!==checked.score||readback.proposal.review_result!==checked.result||Number(readback.proposal.award_amount)!==checked.award.amount)throw new Error('저장 요청 후 점수·금액 재확인이 필요합니다. 중복 저장하지 말고 새로고침하세요.');
-    await refresh();notify('기존 심사점수를 저장했습니다. 대표이사 상신 목록에서 확인하세요.');await mountLegacyScoreEditor({root,id,store,systemAdmin,navigate,notify,refresh});
+    await refresh();notify(committee?'기존 심사점수와 심사위원을 저장했습니다.':'기존 심사점수를 저장했습니다. 대표이사 상신 목록에서 확인하세요.');await mountLegacyScoreEditor({root,id,store,systemAdmin,navigate,notify,refresh});
    }catch(err){notify(err.message||String(err),'error');}finally{delete f.dataset.saving;if(button.isConnected){button.disabled=!info.allowed;button.textContent='기존 심사점수 저장';}}});
  }catch(err){if(location.hash===route)root.innerHTML=`<section class="empty-state"><h2>기존 심사점수 화면을 열지 못했습니다.</h2><p>${e(err.message||String(err))}</p><p>V2.9.5 SQL 적용 여부를 확인하세요. 점수는 변경하지 않았습니다.</p></section>`;}
 }
