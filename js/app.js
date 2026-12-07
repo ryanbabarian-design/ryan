@@ -16,6 +16,7 @@ import { createQuestionSearch } from "./search/question-ui.js?v=2.9.6";
 import { createOperationsUI } from "./operations/operations-ui.js?v=2.9.17";
 import { createPerformancePage } from './reports/performance-ui.js?v=2.9.17';
 import { buildPersonPerformance } from './reports/person-report.js?v=2.9.23';
+import { rankProposalScores, proposalRankLabel } from './reports/proposal-score-rank.js?v=2.9.24';
 import { loadQuestionData } from './search/question-source.js?v=2.9.6';
 import { mountProposalDraft } from './editor/proposal-draft.js?v=2.9.17';
 import { createSubmissionGate, isCurrentDetail } from './reliability/submission.js?v=2.9.17';
@@ -1348,7 +1349,8 @@ function renderDashboard() {
   const goals = departmentGoalProgress(state.proposals, state.departmentGoals, report.selectedYear);
   const effects = effectAnalysis(scopedProposals);
   const rankingMetric = getRankingMetricFromUrl();
-  const top10 = topProposals(state.proposals, report.selectedYear, rankingMetric, 10);
+  const scoreRanks=rankingMetric==='score'?rankProposalScores(state.proposals,report.selectedYear):[];
+  const top10 = rankingMetric==='score'?scoreRanks.slice(0,10).map(row=>row.proposal):topProposals(state.proposals, report.selectedYear, rankingMetric, 10);
   const recent = filterProposals(state.proposals).slice(0, 3);
   const selectedLabel = report.selectedYear === "all" ? "전체 연도" : `${report.selectedYear}년`;
   const dashboardYearParam = encodeURIComponent(report.selectedYear);
@@ -1476,10 +1478,10 @@ function renderDashboard() {
       </section>
 
       <section class="analytics-panel top10-panel">
-        <div class="analytics-panel-head"><div><span class="eyebrow">TOP 10</span><h2>우수제안 TOP 10</h2><p>점수·효과금액·포상금 기준으로 순위를 비교합니다.</p></div><label>순위기준<select id="top10MetricFilter"><option value="score" ${rankingMetric === "score" ? "selected" : ""}>심사점수</option><option value="effect" ${rankingMetric === "effect" ? "selected" : ""}>효과금액</option><option value="award" ${rankingMetric === "award" ? "selected" : ""}>포상금</option></select></label></div>
+        <div class="analytics-panel-head"><div><span class="eyebrow">TOP 10</span><h2>우수제안 TOP 10</h2><p>${escapeHtml(selectedLabel)} · 개별 제안 기준 · 심사점수 동점은 공동순위로 표시합니다.</p></div><label>순위기준<select id="top10MetricFilter"><option value="score" ${rankingMetric === "score" ? "selected" : ""}>심사점수</option><option value="effect" ${rankingMetric === "effect" ? "selected" : ""}>효과금액</option><option value="award" ${rankingMetric === "award" ? "selected" : ""}>포상금</option></select></label></div>
         ${top10.length ? `<div class="top10-list">${top10.map((proposal, index) => `
           <button class="top10-row" data-action="detail" data-no="${escapeHtml(proposal.proposal_no)}">
-            <b>${index + 1}</b><span><strong>${escapeHtml(proposal.title)}</strong><small>${escapeHtml(proposal.proposal_no)} · ${escapeHtml(proposal.proposer_name)} · ${escapeHtml(proposal.department)}</small></span><em>${rankingMetric === "effect" ? formatCurrency(proposal.effect_amount) : rankingMetric === "award" ? formatCurrency(proposal.award_amount) : `${Number(proposal.score || 0)}점`}</em>
+            <b title="${rankingMetric==='score'?proposalRankLabel(scoreRanks[index]):(index+1)+'위'}" aria-label="${rankingMetric==='score'?proposalRankLabel(scoreRanks[index]):(index+1)+'위'}">${rankingMetric==='score'?scoreRanks[index].rank:index+1}</b><span><strong>${escapeHtml(proposal.title)}</strong><small>${escapeHtml(proposal.proposal_no)} · ${escapeHtml(proposal.proposer_name)} · ${escapeHtml(proposal.department)}${rankingMetric==='score'&&scoreRanks[index].tied?' · '+proposalRankLabel(scoreRanks[index]):''}</small></span><em>${rankingMetric === "effect" ? formatCurrency(proposal.effect_amount) : rankingMetric === "award" ? formatCurrency(proposal.award_amount) : `${Number(proposal.score || 0)}점`}</em>
           </button>`).join("")}</div>` : `<div class="analytics-empty">선택 기준에 해당하는 제안이 없습니다.</div>`}
       </section>
 
@@ -2105,11 +2107,14 @@ async function loadPersonPerformance(options) {
 async function hydratePersonMini(proposal,token) {
   try {
     const year=String(proposal.received_date||'').slice(0,4)||'all';
-    const {report}=await loadPersonPerformance({name:proposal.proposer_name,year,proposalNo:proposal.proposal_no});
+    const {report,source}=await loadPersonPerformance({name:proposal.proposer_name,year,proposalNo:proposal.proposal_no});
+    const currentRank=rankProposalScores(source.proposals,year).find(row=>row.proposal.proposal_no===proposal.proposal_no);
     if(token!==detailGeneration||!isCurrentDetail(proposal.proposal_no,main))return;
     const target=$('#personMiniPerformance');if(!target)return;
     const perf=report.summary;
-    target.innerHTML=perf?`<div><small>${year==='all'?'전체 연도':escapeHtml(year)+'년'} 제안건수</small><strong>${perf.total}건</strong></div><div><small>제안건수 순위</small><strong>${perf.rank==null?'—':perf.rank+'위'}</strong></div><div><small>누적 심사점수</small><strong>${perf.totalScore}점</strong></div><div><small>제안점수 순위</small><strong>${perf.scoreRank==null?'—':perf.scoreRank+'위'}</strong></div><div><small>채택건수</small><strong>${perf.adopted}건</strong></div><div><small>채택률</small><strong>${perf.adoptionRate}%</strong></div><p class="personal-rank-note">${year==='all'?'전체 연도':escapeHtml(year)+'년'} 전사 기준 · 건수는 접수건수, 점수는 저장된 심사점수 합계입니다. 점수 동점은 공동순위이며 미심사만 있는 직원은 점수 순위에서 제외합니다.</p>`:'<p>같은 이름의 직원이 있습니다. 전체보기에서 직원을 확인하세요.</p>';
+    const periodLabel=year==='all'?'전체 연도':escapeHtml(year)+'년';
+    const currentSection=`<p class="personal-rank-heading">현재 제안 · ${escapeHtml(proposal.proposal_no)}</p><div class="current-proposal-score"><small>현재 제안 심사점수</small><strong>${currentRank?currentRank.score+'점':proposal.review_result!=='미심사'&&proposal.score!=null?escapeHtml(proposal.score)+'점':'—'}</strong></div><div class="current-proposal-score"><small>제안점수 순위</small><strong>${proposalRankLabel(currentRank)}</strong><small>${currentRank?'점수순위 대상 '+currentRank.total+'건 · '+periodLabel:'심사점수 순위 대상 없음'}</small></div><p class="personal-rank-heading">개인 누적 실적 · ${periodLabel}</p>`;
+    target.innerHTML=currentSection+(perf?`<div><small>개인 제안건수</small><strong>${perf.total}건</strong></div><div><small>개인 제안건수 순위</small><strong>${perf.rank==null?'—':perf.rank+'위'}</strong></div><div><small>개인 누적 심사점수</small><strong>${perf.totalScore}점</strong></div><div><small>개인 누적점수 순위</small><strong>${perf.scoreRank==null?'—':perf.scoreRank+'위'}</strong></div><div><small>채택건수</small><strong>${perf.adopted}건</strong></div><div><small>채택률</small><strong>${perf.adoptionRate}%</strong></div><p class="personal-rank-note">제안점수 순위는 해당 제안 한 건의 심사점수 기준으로 우수제안 TOP 10과 동일합니다. 개인 누적점수 순위는 직원별 해당 연도 심사점수 합계 기준입니다. 동점은 공동순위입니다.</p>`:'<p>같은 이름의 직원이 있습니다. 전체보기에서 직원을 확인하세요.</p>');
   } catch(error) {
     if(token!==detailGeneration||!isCurrentDetail(proposal.proposal_no,main))return;
     const target=$('#personMiniPerformance');if(target)target.innerHTML=`<p>개인 실적 조회 실패 · ${escapeHtml(error.message)}</p><button class="button button-small" data-action="retry-detail" data-no="${escapeHtml(proposal.proposal_no)}">다시 조회</button>`;
@@ -2160,9 +2165,9 @@ async function renderProposerProfile(name) {
     const years=[...new Set([String(currentKoreaYear()),...source.proposals.map(p=>String(p.received_date||'').slice(0,4)).filter(y=>/^\d{4}$/.test(y))])].sort().reverse();
     const perf=report.summary;
     const choices=report.choices.map(person=>{const params=new URLSearchParams({year,identity:person.identity});return `<button class="button button-secondary" data-route="person/${encodeURIComponent(person.name)}?${escapeHtml(params.toString())}">${escapeHtml(person.name)} · ${escapeHtml(person.department)}${person.employeeNo?' · 사번 '+escapeHtml(person.employeeNo):person.employeeId?' · 직원 ID '+escapeHtml(person.employeeId):' · 명단 확인 필요'}</button>`;}).join('');
-    main.innerHTML=`<section class="page-header"><div><span class="eyebrow">개인 제안실적</span><h1>${escapeHtml(report.name||name)} 개인 제안실적</h1><p>선택 접수연도의 전사 기준 · 제안건수는 접수건수, 제안점수 순위는 저장된 누적 심사점수 기준(동점 공동순위)입니다.</p></div><button class="button button-ghost" data-route="list">접수현황</button></section>
+    main.innerHTML=`<section class="page-header"><div><span class="eyebrow">개인 제안실적</span><h1>${escapeHtml(report.name||name)} 개인 제안실적</h1><p>선택 접수연도의 전사 기준 · 제안건수는 접수건수, 개인 누적점수 순위는 직원별 저장된 심사점수 합계 기준(동점 공동순위)입니다.</p></div><button class="button button-ghost" data-route="list">접수현황</button></section>
       <section class="profile-toolbar"><label>조회연도<select id="personYearFilter" data-person="${escapeHtml(report.name||name)}" data-identity="${escapeHtml(report.identity||'')}"><option value="all" ${year==='all'?'selected':''}>전체 연도</option>${years.map(y=>`<option value="${y}" ${year===y?'selected':''}>${y}년</option>`).join('')}</select></label><span>${escapeHtml(report.department||'')}</span></section>
-      ${report.ambiguous?`<section class="empty-state"><h2>직원을 선택해 주세요.</h2><p>같은 이름의 직원을 합산하지 않습니다. 부서·사번을 확인하세요.</p><div class="header-buttons">${choices}</div></section>`:perf?`<section class="metric-grid profile-metrics">${[['제안건수',perf.total+'건'],['제안건수 순위',perf.rank==null?'—':perf.rank+'위'],['누적 심사점수',perf.totalScore+'점'],['제안점수 순위',perf.scoreRank==null?'—':perf.scoreRank+'위'],['채택건수',perf.adopted+'건'],['채택률',perf.adoptionRate+'%'],['심사 지급액',formatCurrency(perf.awardTotal)],['확정 효과금액',amountsVerified?formatCurrency(perf.effectTotal):'확인 필요']].map(([label,value])=>`<div class="metric-card"><div><small>${label}</small><strong>${value}</strong></div></div>`).join('')}</section>`:'<div class="analytics-empty">직원 또는 접수자료를 확인하지 못했습니다.</div>'}
+      ${report.ambiguous?`<section class="empty-state"><h2>직원을 선택해 주세요.</h2><p>같은 이름의 직원을 합산하지 않습니다. 부서·사번을 확인하세요.</p><div class="header-buttons">${choices}</div></section>`:perf?`<section class="metric-grid profile-metrics">${[['제안건수',perf.total+'건'],['제안건수 순위',perf.rank==null?'—':perf.rank+'위'],['누적 심사점수',perf.totalScore+'점'],['개인 누적점수 순위',perf.scoreRank==null?'—':perf.scoreRank+'위'],['채택건수',perf.adopted+'건'],['채택률',perf.adoptionRate+'%'],['심사 지급액',formatCurrency(perf.awardTotal)],['확정 효과금액',amountsVerified?formatCurrency(perf.effectTotal):'확인 필요']].map(([label,value])=>`<div class="metric-card"><div><small>${label}</small><strong>${value}</strong></div></div>`).join('')}</section>`:'<div class="analytics-empty">직원 또는 접수자료를 확인하지 못했습니다.</div>'}
       ${!amountsVerified?'<p class="workflow-error">결재내역 조회를 완료하지 못해 확정 효과금액을 표시하지 않았습니다. <button class="button button-small" data-action="refresh-person">다시 조회</button></p>':''}
       ${perf?`<section class="section"><div class="section-heading"><div><span class="eyebrow">제안내역</span><h2>${year==='all'?'전체 연도':year+'년'} · ${report.rows.length}건</h2></div></div>${report.rows.length?`<div class="proposal-grid">${report.rows.map(row=>proposalCard(row.proposal)).join('')}</div>`:'<div class="analytics-empty">선택 기간의 접수 건이 없습니다.</div>'}</section>`:''}`;
     workflowProgress.refresh();

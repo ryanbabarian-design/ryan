@@ -803,3 +803,6 @@ body {
 .highlight-subleader>span{font-size:11px;font-weight:750;color:#8d6670}
 .highlight-subleader>strong{font-size:14px;color:#252c35;white-space:nowrap}
 .highlight-subleader b{color:#bb2935;margin-left:5px}
+
+/* V2.9.24: separate current proposal rank from personal cumulative metrics. */
+.personal-mini-grid .personal-rank-heading{grid-column:1/-1;font-weight:700;color:#17354d;font-size:13px;margin:7px 2px 0;padding-top:6px}.personal-mini-grid .current-proposal-score{background:#f1f5f9;border:1px solid #dbe3ec}.personal-mini-grid .current-proposal-score small:last-child:not(:first-child){margin-top:5px;font-size:11px}.personal-mini-grid .personal-rank-note{line-height:1.6}
