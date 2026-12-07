@@ -46,7 +46,7 @@ test('personal totals use the annual roster aliases and saved review amounts', (
   assert.equal(report.name, '공제안');
   assert.equal(report.department, '압연');
   assert.deepEqual(report.summary, {
-    total: 2, adopted: 1, adoptionRate: 50, totalScore: 80, awardTotal: 20000, effectTotal: 100000, rank: 1,
+    total: 2, adopted: 1, adoptionRate: 50, totalScore: 80, awardTotal: 20000, effectTotal: 100000, rank: 1, scoreRank: 1,
   });
   assert.equal(report.summary.awardTotal, annualPerson.awardRecorded);
   assert.equal(report.summary.effectTotal, annualPerson.confirmedEffect);
@@ -234,4 +234,31 @@ test('an explicit missing identity cannot select a different person by name', ()
   assert.deepEqual(missing.rows, []);
   assert.equal(zero.summary.total, 0);
   assert.equal(zero.summary.rank, null);
+  assert.equal(zero.summary.scoreRank, null);
+});
+
+test('submission rank and cumulative review score rank are independent, scoped and tie-aware', () => {
+  const employees = ['가','나','다','라','마','바'].map((name,i)=>({id:'e'+i,name,department:'가공',employee_no:'N'+i}));
+  const p=(no,name,fields={})=>proposal(no,name,'가공',fields);
+  const proposals = [
+    p('A1','가',{score:20}), p('A2','가',{score:20}), p('A3','가',{score:20}),
+    p('B1','나',{score:90}), p('C1','다',{score:90}),
+    p('D1','라',{score:100,review_result:'미심사',status:'접수'}),
+    p('E1','마',{score:0}), p('F1','바',{score:100,received_date:'2025-01-01'}),
+    p('A3','가',{score:20,updated_at:'2026-03-03'}),
+  ];
+  const of=(name,year='2026')=>buildPersonPerformance(proposals,employees,{name,year}).summary;
+  assert.equal(of('가').total,3);
+  assert.equal(of('가').rank,1);
+  assert.equal(of('가').totalScore,60);
+  assert.equal(of('가').scoreRank,3);
+  assert.equal(of('나').scoreRank,1);
+  assert.equal(of('다').scoreRank,1);
+  assert.equal(of('라').totalScore,0);
+  assert.equal(of('라').scoreRank,null);
+  assert.equal(of('마').scoreRank,4);
+  assert.equal(of('바').rank,null);
+  assert.equal(of('바').scoreRank,null);
+  assert.equal(of('바','all').scoreRank,1);
+  assert.equal(of('가','all').scoreRank,4);
 });

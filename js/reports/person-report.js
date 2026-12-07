@@ -38,7 +38,7 @@ function choice({ identity, name, department, employeeNo, employeeId }) {
 }
 
 function summarize(rows) {
-  const summary = { total: rows.length, adopted: 0, adoptionRate: 0, totalScore: 0, awardTotal: 0, effectTotal: 0, rank: null };
+  const summary = { total: rows.length, adopted: 0, adoptionRate: 0, totalScore: 0, awardTotal: 0, effectTotal: 0, rank: null, scoreRank: null };
   for (const row of rows) {
     if (row.outcome === 'adopted') summary.adopted++;
     summary.totalScore += row.finalScore ?? 0;
@@ -90,6 +90,12 @@ export function buildPersonPerformance(proposals = [], employees = [], options =
     }).sort((a, b) => b.totals.total - a.totals.total || b.totals.adopted - a.totals.adopted
       || b.totals.totalScore - a.totals.totalScore || comparePeople(a.person, b.person));
     summary.rank = ranking.findIndex(entry => entry.person === selected) + 1;
+    // Match the displayed cumulative review score; unscored people are not ranked.
+    const hasScore = person => person.rows.some(row => inPeriod(row) && row.finalScore != null);
+    if (hasScore(selected)) {
+      // Competition ranking: equal cumulative scores share the same rank (1, 1, 3).
+      summary.scoreRank = 1 + ranking.filter(entry => hasScore(entry.person) && entry.totals.totalScore > summary.totalScore).length;
+    }
   }
   return { ambiguous: false, choices: [], identity: selected.identity, name: selected.name, department: selected.department, summary, rows };
 }
