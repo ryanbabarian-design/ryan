@@ -68,3 +68,10 @@
 }
 .draft-preview .draft-photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr)); gap: .4rem; margin-top: .45rem; }
 .draft-preview .draft-photo-grid img { width: 100%; max-height: 10rem; object-fit: contain; background: #f1f5f7; border-radius: .4rem; }
+
+/* V2.9.25: explicit draft save and resume, without requiring any final submission fields. */
+.draft-head-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.draft-panel .draft-manual-save{background:#173851;color:#fff;border-color:#173851;padding:.55rem 1rem}
+.draft-panel .draft-guide{font-size:.8rem;color:#52677a;margin:0;line-height:1.55}
+.form-submit-bar .draft-footer-save{font-weight:700;white-space:normal;border-color:#829db0}
+@media(max-width:620px){.draft-head-actions{width:100%;}.draft-head-actions button{flex:1;min-height:44px}.form-submit-bar .draft-footer-save{min-height:44px}}

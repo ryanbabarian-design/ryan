@@ -378,6 +378,11 @@ const fieldLabels = {proposer_name:'제안자', department:'부서', category:'�
   implementation_status:'실시상태', edit_pin:'4자리 수정번호', consent:'공개 동의'};
 const scoreLabels = ['독창성','노력도','실현성','응용범위','지속성','유형효과'];
 
+/** Unsubmitted drafts on this device; never include accepted receipts. */
+export function localUnsubmittedDrafts(key='new', checkpoint=textCheckpoint(key)) {
+  return checkpoint.list().filter(entry=>entry.fields&&!entry.receipt)
+    .sort((a,b)=>String(b.savedAt||'').localeCompare(String(a.savedAt||'')));
+}
 export function mountProposalDraft(form, options) {
   const {key, sourceUpdatedAt = '', syncEditors, restoreEditors, readImages, restoreImages, sanitizeHtml} = options;
   const doc = form.ownerDocument;
@@ -400,7 +405,16 @@ export function mountProposalDraft(form, options) {
   const status = panel.querySelector('.draft-status');
   const warning = panel.querySelector('.draft-warning');
   const prompt = panel.querySelector('.draft-recovery');
-  head.append(actionButton('preview', '제출 전 미리보기'));
+  const previewButton=actionButton('preview','제출 전 미리보기');
+  const saveButton=actionButton('save','임시저장');
+  saveButton.className='draft-manual-save';
+  const actions=el('div');actions.className='draft-head-actions';actions.append(previewButton,saveButton);head.append(actions);
+  const guide=el('p','작성 중인 내용과 첨부사진은 현재 브라우저에 저장됩니다. 다시 제안 접수에서 이어서 작성하세요. 수정번호는 저장되지 않습니다.');
+  guide.className='draft-guide';panel.append(guide);
+  const footerSave=actionButton('save-exit','임시저장 후 나가기');
+  footerSave.className='button button-secondary draft-footer-save';
+  const footer=form.querySelector('.form-submit-bar > div')||form.querySelector('.form-submit-bar');
+  if(footer)footer.prepend(footerSave);
   form.prepend(panel);
   addEvaluationBodies(form);
   const plainText = html => {
@@ -421,7 +435,8 @@ export function mountProposalDraft(form, options) {
     try { win.sessionStorage.setItem(tabKey,id); } catch { /* history state survives reload */ }
     return selectedInTab() === id;
   }
-  const preferred = selectedInTab();
+  let preferred = selectedInTab();
+  if(options.preferSaved){const savedInTab=preferred&&checkpoint.read(preferred);if(!savedInTab?.fields||savedInTab.receipt)preferred=localUnsubmittedDrafts(key,checkpoint)[0]?.requestId||preferred;}
   let saved;
   let storageWarning = '', submissionWarning = '';
   try { saved = preferred ? checkpoint.read(preferred) : checkpoint.read(); } catch { storageWarning = '이 브라우저에서 임시저장 내용을 읽지 못했습니다.'; }
@@ -430,7 +445,7 @@ export function mountProposalDraft(form, options) {
   let revision = sourceUpdatedAt;
   let pending = saved?.fields && !saved.receipt ? saved : null;
   let receipt = saved?.receipt || null;
-  let dirty = false, destroyed = false, restoring = false, initializing = true;
+  let dirty = false, destroyed = false, restoring = false, initializing = true, manualSaving = false;
   let timer, dialog, imageJob, lastGroupSignature;
   let images = copyImages(readImages());
   let manifest = imageManifest(images, '');
@@ -452,14 +467,15 @@ export function mountProposalDraft(form, options) {
   const intakeClosed = () => form.dataset.intakeBlocked == null ? !!options.recoveryOnly : form.dataset.intakeBlocked === 'true';
   const canRetrySubmission = () => Boolean(attempt && !receipt && !pending && !restoring && !initializing && !destroyed);
   function gate() {
-    const locked = Boolean(receipt || pending || restoring || initializing);
+    const locked = Boolean(receipt || pending || restoring || initializing || manualSaving);
     form.dataset.draftLocked = String(locked);
     form.dataset.draftCanRetry = String(canRetrySubmission());
     controlsToLock.forEach(child => { child.inert = locked; });
     const submit = form.querySelector('[type=submit]');
     if (submit && locked) submit.disabled = true;
     else if (submit && !submit.dataset.submitting) submit.disabled = intakeClosed() ? !canRetrySubmission() : !!initialSubmitDisabled && !options.recoveryOnly;
-    head.querySelector('button').disabled = locked;
+    previewButton.disabled = locked;
+    saveButton.disabled = footerSave.disabled = locked || !!attempt;
     links.hidden = locked;
     options.onStateChange?.();
   }
@@ -486,7 +502,7 @@ export function mountProposalDraft(form, options) {
     } else if (pending) {
       const date = new Date(pending.savedAt);
       const when = Number.isFinite(date.getTime()) ? date.toLocaleString('ko-KR') + ' · ' : '';
-      prompt.append(el('strong', when + '이 브라우저에 임시저장한 내용이 있습니다.'), actionButton('restore','복원하기'), actionButton('discard','폐기'));
+      prompt.append(el('strong', when + '임시저장 제안: '+(pending.fields?.title||'제목 미입력')), actionButton('restore','이어서 작성'), actionButton('discard','폐기'));
     }
     if (attempt && !receipt && !pending) {
       prompt.append(el('strong', '제출을 시도한 제안입니다. 원래 내용·사진과 수정번호로 접수 여부를 다시 확인하세요.'));
@@ -548,6 +564,8 @@ export function mountProposalDraft(form, options) {
           if (!ok) {
             missingImageWarning = '선택한 사진을 저장하지 못했습니다. 창을 닫으면 다시 첨부해야 합니다.';
             imageJob = null;
+          } else {
+            missingImageWarning = '';
           }
           showWarnings();
           status.textContent = ok && !storageWarning ? '이 브라우저에 임시저장했습니다.' : '임시저장 상태를 확인하세요.';
@@ -564,6 +582,43 @@ export function mountProposalDraft(form, options) {
     });
   }
 
+  async function manualSave(leave=false) {
+    await ready;
+    if(destroyed||receipt||pending||restoring||initializing||manualSaving||attempt||form.querySelector('[type=submit]')?.dataset.submitting)return false;
+    syncEditors(form);
+    const data=captureFields(form,sanitizeHtml), nextImages=copyImages(readImages());
+    const existing=checkpoint.read(requestId);
+    if(!existing?.fields&&JSON.stringify(data)===JSON.stringify(initial)&&sameImages(nextImages,initialImages)){
+      status.textContent='임시저장할 작성 내용이 없습니다. 내용을 입력한 후 저장하세요.';
+      return false;
+    }
+    manualSaving=true;gate();
+    saveButton.textContent=footerSave.textContent='저장 확인 중…';
+    let success=false;
+    try{
+      // Force a fresh storage write and wait for the photo transaction before leaving.
+      lastWritten='';
+      const ok=await flush();
+      if(destroyed||receipt||pending)return false;
+      const persisted=checkpoint.read(requestId);
+      success=!!(ok&&persisted?.requestId===requestId&&persisted.fields&&!persisted.receipt&&!storageWarning&&!missingImageWarning);
+      if(success){
+        const time=new Date(persisted.savedAt);
+        status.textContent='임시저장 완료'+(Number.isFinite(time.getTime())?' · '+time.toLocaleString('ko-KR'):'')+' · 아직 제출되지 않았습니다.';
+      }else{
+        status.textContent='임시저장을 완료하지 못했습니다. 작성 화면을 닫지 말고 저장 상태를 확인하세요.';
+        if(!storageWarning&&!missingImageWarning)storageWarning='임시저장 확인에 실패했습니다. 내용을 복사해 둔 뒤 다시 시도하세요.';
+      }
+    }catch(error){
+      storageWarning='임시저장 오류: '+(error?.message||String(error));status.textContent='임시저장을 완료하지 못했습니다.';
+    }finally{
+      manualSaving=false;
+      if(!destroyed){saveButton.textContent='임시저장';footerSave.textContent='임시저장 후 나가기';gate();showWarnings();}
+    }
+    if(success&&!destroyed)options.onManualSave?.({leave});
+    else if(!destroyed)options.onManualSaveError?.();
+    return success;
+  }
   async function restore() {
     if (!pending || restoring) return;
     restoring = true;
@@ -701,7 +756,7 @@ export function mountProposalDraft(form, options) {
     }
     dialog.append(facts);
     back.onclick = () => dialog.close();
-    dialog.addEventListener('close',() => { dialog?.remove(); head.querySelector('button').focus(); },{once:true});
+    dialog.addEventListener('close',() => { dialog?.remove(); previewButton.focus(); },{once:true});
     doc.body.append(dialog); dialog.showModal(); back.focus();
   }
   function changed(event) {
@@ -735,11 +790,13 @@ export function mountProposalDraft(form, options) {
         if (!dirty && !form.querySelector('[type=submit]')?.dataset.submitting && pin(button.dataset.request)) win.location.reload();
         break;
       case 'preview': preview(); break;
+      case 'save': void manualSave(); break;
       case 'restore': void restore(); break;
       case 'discard': void clear(); break;
       case 'fresh': void clear().then(ok => { if (ok) win.location.reload(); }); break;
     }
   });
+  on(footerSave,'click',()=>void manualSave(true));
   function acceptExternalReceipt(otherId, otherReceipt) {
     if (otherId !== requestId || receipt || !otherReceipt?.proposal_no) return;
     clearTimeout(timer);
@@ -815,7 +872,7 @@ export function mountProposalDraft(form, options) {
     } catch (error) { submissionWarning = error.message; showWarnings(); throw error; }
   }
   return {
-    ready, flush, clear, markSubmitted, ensureRequestDurable, prepareSubmission, canRetrySubmission,
+    ready, flush, manualSave, clear, markSubmitted, ensureRequestDurable, prepareSubmission, canRetrySubmission,
     getRequestId:() => requestId, getReceipt:() => receipt, getSourceUpdatedAt:() => revision,
     destroy() {
       if (destroyed) return;

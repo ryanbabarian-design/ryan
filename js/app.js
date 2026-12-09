@@ -18,7 +18,7 @@ import { createPerformancePage } from './reports/performance-ui.js?v=2.9.17';
 import { buildPersonPerformance } from './reports/person-report.js?v=2.9.23';
 import { rankProposalScores, proposalRankLabel } from './reports/proposal-score-rank.js?v=2.9.24';
 import { loadQuestionData } from './search/question-source.js?v=2.9.6';
-import { mountProposalDraft } from './editor/proposal-draft.js?v=2.9.17';
+import { mountProposalDraft, localUnsubmittedDrafts } from './editor/proposal-draft.js?v=2.9.25';
 import { createSubmissionGate, isCurrentDetail } from './reliability/submission.js?v=2.9.17';
 import { createWorkflowProgress } from './ui/workflow-progress.js?v=2.9.19';
 import {isBelowStandardClosed,isProcessingProposal,processingGroup,processingLabel,PROCESSING_LABELS} from './review/pending-policy.js?v=2.9.20';
@@ -1354,6 +1354,7 @@ function renderDashboard() {
   const recent = filterProposals(state.proposals).slice(0, 3);
   const selectedLabel = report.selectedYear === "all" ? "전체 연도" : `${report.selectedYear}년`;
   const dashboardYearParam = encodeURIComponent(report.selectedYear);
+  const localDraftCount=localUnsubmittedDrafts().length;
 
   main.innerHTML = `
     ${questionSearch.markup()}
@@ -1364,6 +1365,7 @@ function renderDashboard() {
         <p>기존 제안을 검색하고, 개선 전·후 사진과 함께 새로운 아이디어를 바로 접수하세요.</p>
         <div class="hero-actions">
           <button class="button button-primary" data-route="new"><span aria-hidden="true">＋</span> 새 제안 작성</button>
+          ${localDraftCount?`<button class="button button-secondary" data-route="new?resume=1">임시저장 이어쓰기 (${localDraftCount}건)</button>`:""}
           <button class="button button-secondary" data-action="focus-unified-search"><span aria-hidden="true">⌕</span> 통합 제안 검색</button>
         </div>
       </div>
@@ -1932,7 +1934,10 @@ function renderProposalForm(proposalNo = "") {
   const form=$("#proposalForm");
   proposalDraft=mountProposalDraft(form,{
     key:isEdit?`edit:${proposalNo}`:'new',sourceUpdatedAt:proposal?.updated_at||null,
-    recoveryOnly,onStateChange:()=>operationsUI.syncChrome(),
+    recoveryOnly,preferSaved:!isEdit&&new URLSearchParams(location.hash.split('?')[1]||'').get('resume')==='1',
+    onStateChange:()=>operationsUI.syncChrome(),
+    onManualSave:({leave})=>{showToast('임시저장 완료 · 현재 브라우저에서 이어서 작성할 수 있습니다.');if(leave)go(isEdit?`detail/${encodeURIComponent(proposalNo)}`:'dashboard');},
+    onManualSaveError:()=>showToast('임시저장을 완료하지 못했습니다. 작성 내용을 확인하세요.','error'),
     syncEditors:syncAllRichEditors,sanitizeHtml:sanitizeRichTextHtml,
     readImages:()=>formImageSelections,
     restoreImages:images=>{formImageSelections=images;renderFormImagePreview('before');renderFormImagePreview('after');},

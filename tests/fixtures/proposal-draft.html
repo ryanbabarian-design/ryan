@@ -12,7 +12,7 @@ const check = async (name, fn) => {try { await fn(); checks.push({name}); } catc
 const wait = async fn => {for(let i=0;i<100;i++){if(fn()) return;await new Promise(r=>setTimeout(r,20));} throw Error('Condition did not become true');};
 const empty = () => ({before:{existing:[],files:[]},after:{existing:[],files:[]}});
 const scores = ['originality','effort','feasibility','applicability','continuity','tangible_effect'];
-let draft, form, images, mount;
+let draft, form, images, mount, manualSaves=[];
 async function open(key, revision='rev1', recoveryOnly=false) {
   draft?.destroy();
   document.querySelector('main').replaceChildren(document.querySelector('#editor').content.cloneNode(true));
@@ -22,7 +22,7 @@ async function open(key, revision='rev1', recoveryOnly=false) {
   draft=mount(form,{key,recoveryOnly,sourceUpdatedAt:revision,syncEditors(f){f.elements.current_problem.value=f.querySelector('[data-rich-field]').innerHTML;},
     restoreEditors(f){f.querySelector('[data-rich-field]').innerHTML=f.elements.current_problem.value;},
     sanitizeHtml(html){const div=document.createElement('div');div.innerHTML=html;div.querySelectorAll('script,img').forEach(n=>n.remove());return div.innerHTML;},
-    readImages:()=>images,restoreImages:value=>images=value});
+    readImages:()=>images,restoreImages:value=>images=value,onManualSave:info=>manualSaves.push(info)});
   await draft.ready;
 }
 const act = key => form.querySelector('[data-draft-action="'+key+'"]').click();
@@ -78,6 +78,24 @@ try {
   await check('discard and deliberate clear start with independent request IDs',async()=>{
     await open('discard');const id=draft.getRequestId();form.elements.title.value='폐기';input();await open('discard');act('discard');
     await wait(()=>draft.getRequestId()!==id);await draft.clear();await open('discard');eq(form.elements.title.value,'');eq(!!form.querySelector('[data-draft-action="restore"]:not([hidden])'),false);
+  });
+  await check('manual save and save-exit persist incomplete text and photos, without final validation',async()=>{
+    await open('manual-save');manualSaves=[];
+    form.elements.title.value='임시저장 제목';form.elements.edit_pin.value='';
+    images.before.files.push(new File(['manual image'],'manual.png',{type:'image/png'}));
+    act('save-exit');await wait(()=>manualSaves.length===1);
+    eq(manualSaves[0].leave,true);
+    eq(form.textContent.includes('임시저장 완료'),true);
+    await open('manual-save');act('restore');await wait(()=>images.before.files.length===1);
+    eq(form.elements.title.value,'임시저장 제목');eq(await images.before.files[0].text(),'manual image');
+    form.elements.title.value='이어쓰기';act('save');await wait(()=>manualSaves.length===2);eq(manualSaves[1].leave,false);
+  });
+  await check('failed manual save stays in the form and never signals successful exit',async()=>{
+    await open('manual-quota');manualSaves=[];
+    const original=Storage.prototype.setItem;
+    Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError');};
+    try{form.elements.title.value='실패 초안';eq(await draft.manualSave(true),false);eq(manualSaves.length,0);eq(form.textContent.includes('완료하지 못했습니다'),true);}
+    finally{Storage.prototype.setItem=original;}
   });
   await check('seven required groups include weighted evaluation and conditional implementation date, PIN and consent',async()=>{
     await open('progress');const f=form.elements;f.proposer_name.selectedIndex=1;f.department.value='생산';f.title.value='개선';form.querySelector('[data-rich-field]').innerHTML='<p>현재</p>';
