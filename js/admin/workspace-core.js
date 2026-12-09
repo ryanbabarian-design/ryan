@@ -7,11 +7,12 @@ const str = v => String(v ?? '').trim();
 const numeric = v => v == null || str(v)==='' || !Number.isFinite(Number(v)) ? null : Number(v);
 const safeAmount = v => Number.isFinite(Number(v)) ? Math.max(0,Number(v)) : 0;
 import {isPendingReview,isBelowStandardClosed,isLegacyReassessment,isInactiveUnsigned,isProcessingProposal} from '../review/pending-policy.js?v=2.9.20';
-export const WORKSPACE_VERSION = '2.9.20';
+import {isPayable,isPaid,paymentTotal} from './payment-report.js?v=2.9.26';
+export const WORKSPACE_VERSION = '2.9.26';
 export const QUEUES = Object.freeze([
   {key:'open',label:'처리할 제안'}, {key:'review',label:'심사대기'},
   {key:'reviewed',label:'대표이사 상신 가능'}, {key:'submitted',label:'대표결재 중'},
-  {key:'closed',label:'승인·지급 완료'}, {key:'all',label:'전체 제안'},
+  {key:'approved',label:'대표 승인완료'}, {key:'payment',label:'지급대기'}, {key:'paid',label:'지급완료'}, {key:'all',label:'전체 제안'},
 ]);
 export const RESULT_LABELS = Object.freeze({미심사:'미심사',채택:'채택',건수처리:'건수처리 인정',미채택:'미채택',보류:'보류',중복제안:'중복제안'});
 const validQueues=new Set([...QUEUES.map(x=>x.key),'waiting','check','archived','ready','legacy-check','reassessment','terminal']);
@@ -31,7 +32,7 @@ export function readWorkspaceFilters(hash='',now=new Date()) {
   return {
     year:y==='all'||y==='unknown'||/^(?:19|20|21)\d{2}$/.test(y||'')?y:currentKoreaYear(now),
     q:str(params.get('q')).slice(0,160),department:str(params.get('department'))?normalizeDepartmentName(params.get('department')):'',
-    queue:validQueues.has(q)?q:'open', result:Object.hasOwn(RESULT_LABELS,params.get('result')||'')?params.get('result'):'',
+    queue:q==='closed'?'approved':validQueues.has(q)?q:'open', result:Object.hasOwn(RESULT_LABELS,params.get('result')||'')?params.get('result'):'',
     sort:['newest','oldest','name'].includes(sort)?sort:'newest',
     page:Math.max(1,Math.min(100000,Math.trunc(Number(params.get('page'))||1))),size:[20,25,50].includes(size)?size:20,
   };
@@ -56,7 +57,7 @@ export function classifyWork(p,meta={}) {
   const third = (hasLegacyScore(p)||(p.approval_required===false&&numeric(p.score)!==null&&!thirdDone))?{text:`기존 심사 ${Number(p.score)}점`,tone:'ok'}:thirdDone
     ? p.third_review_mode==='outcome'?{text:'결과심사',tone:'ok'}:numeric(p.second_evaluation_total)!==null?{text:`${Number(p.second_evaluation_total)}점`,tone:'ok'}:{text:'심사기록 있음',tone:'muted'}
     : {text:'미심사',tone:'warn'};
-  const base={pendingReview:isPendingReview(p),first:firstCell(p),team:teamCell(p),third,result,resultLabel:RESULT_LABELS[result]||result,
+  const base={ceoApproved:p.ceo_submission_status==='승인완료'||roleHas('대표이사','승인'),pendingReview:isPendingReview(p),first:firstCell(p),team:teamCell(p),third,result,resultLabel:RESULT_LABELS[result]||result,
     candidate:isCandidate||(!thirdDone && numeric(p.team_leader_evaluation_total)>=50 && numeric(p.team_leader_evaluation_total)<65),
     amount:thirdDone&&savedResult?safeAmount(p.award_amount):null,
     canSubmit:false,primary:'심사내용 확인',route:`admin/edit/${encodeURIComponent(id)}`,protected:false};
@@ -115,7 +116,7 @@ export function buildWorkspace(proposals=[],filters={},meta={},now=new Date()) {
   const needle=f.q.toLocaleLowerCase('ko').replace(/\s+/g,'');
   const source=annual.filter(p=>(!f.department||normalizeDepartmentName(p.department)===f.department) && (!needle||[p.proposal_no,p.title,p.proposer_name,p.department,normalizeDepartmentName(p.department)].some(x=>str(x).toLocaleLowerCase('ko').replace(/\s+/g,'').includes(needle))));
   const items=source.map(proposal=>({proposal,...classifyWork(proposal,meta)})).filter(row=>!f.result||row.proposal.review_result===f.result);
-  const counts={all:items.length,open:0,waiting:0,review:0,ready:0,reviewed:0,submitted:0,closed:0,check:0,archived:0,'legacy-check':0,reassessment:0,terminal:0,canSubmit:0};
+  const counts={all:items.length,open:0,waiting:0,review:0,ready:0,reviewed:0,submitted:0,closed:0,approved:0,payment:0,paid:0,check:0,archived:0,'legacy-check':0,reassessment:0,terminal:0,canSubmit:0};
   const isOpen=r=>isProcessingProposal(r.proposal);
   // review is the common backlog; ready is the actionable subgroup, not an additional total.
   for(const row of items){
@@ -123,8 +124,11 @@ export function buildWorkspace(proposals=[],filters={},meta={},now=new Date()) {
     if(row.pendingReview)counts.review++;
     if(isOpen(row))counts.open++;
     if(row.canSubmit===true)counts.canSubmit++;
+    if(row.ceoApproved)counts.approved++;
+    if(isPayable(row.proposal))counts.payment++;
+    if(isPaid(row.proposal))counts.paid++;
   }
-  let filtered=items.filter(r=>f.queue==='all'||(f.queue==='open'?isOpen(r):f.queue==='review'?r.pendingReview:f.queue==='ready'?r.group==='review':r.group===f.queue));
+  let filtered=items.filter(r=>f.queue==='all'||(f.queue==='open'?isOpen(r):f.queue==='review'?r.pendingReview:f.queue==='ready'?r.group==='review':f.queue==='approved'?r.ceoApproved:f.queue==='payment'?isPayable(r.proposal):f.queue==='paid'?isPaid(r.proposal):r.group===f.queue));
   filtered.sort((a,b)=>{
     const ap=a.proposal,bp=b.proposal;
     const ad=proposalDate(ap)||'',bd=proposalDate(bp)||'';
@@ -133,7 +137,7 @@ export function buildWorkspace(proposals=[],filters={},meta={},now=new Date()) {
   });
   const pages=Math.max(1,Math.ceil(filtered.length/f.size));f.page=Math.min(f.page,pages);
   const start=(f.page-1)*f.size,rows=filtered.slice(start,start+f.size);
-  return {filters:f,counts,years,departments,annualCount:annual.length,filtered,rows,pages,start,
+  return {filters:f,counts,years,departments,annualCount:annual.length,filtered,rows,pages,start,paymentAmount:paymentTotal(items.filter(r=>isPayable(r.proposal)).map(r=>r.proposal)),
     hiddenPast:all.filter(p=>proposalYear(p)!=='unknown'&&proposalYear(p)<yearNow).length,
     unknownDates:all.filter(p=>proposalYear(p)==='unknown').length,
     amount:items.filter(r=>r.amount!==null&&!r.protected).reduce((n,r)=>n+r.amount,0)};
