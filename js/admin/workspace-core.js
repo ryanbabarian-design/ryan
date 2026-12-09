@@ -7,8 +7,8 @@ const str = v => String(v ?? '').trim();
 const numeric = v => v == null || str(v)==='' || !Number.isFinite(Number(v)) ? null : Number(v);
 const safeAmount = v => Number.isFinite(Number(v)) ? Math.max(0,Number(v)) : 0;
 import {isPendingReview,isBelowStandardClosed,isLegacyReassessment,isInactiveUnsigned,isProcessingProposal} from '../review/pending-policy.js?v=2.9.20';
-import {isPayable,isPaid,paymentTotal} from './payment-report.js?v=2.9.26';
-export const WORKSPACE_VERSION = '2.9.26';
+import {isPayable,isPaid,paymentTotal} from './payment-report.js?v=2.9.27';
+export const WORKSPACE_VERSION = '2.9.27';
 export const QUEUES = Object.freeze([
   {key:'open',label:'처리할 제안'}, {key:'review',label:'심사대기'},
   {key:'reviewed',label:'대표이사 상신 가능'}, {key:'submitted',label:'대표결재 중'},
