@@ -36,3 +36,14 @@ test('unidentified same department/name rows sum, while different departments st
  const rows=[p('1',{award_amount:5000}),p('2',{award_amount:30000}),p('3',{department:'공무',award_amount:10000})];
  const roster=paymentRecipients(rows);assert.equal(roster.length,2);assert.equal(roster.find(g=>g.department==='생산').amount,35000);
 });
+
+test('print request, recipient signature and paid history show the original embedded company logo',()=>{
+ const a=p('1'), s=paymentPrintMarkup([a],{queue:'payment',scope:'2026년'});
+ const logos=[...s.matchAll(/<img class="brand-logo" src="data:image\/png;base64,([^"]+)"/g)];
+ assert.equal(logos.length,2);
+ assert.equal(logos[0][1],logos[1][1]);
+ assert.equal(logos[0][1].startsWith('iVBORw0KGgo'),true);
+ assert.match(s,/alt="HANA METAL 하나금속 공식 로고"/);
+ const paid=paymentPrintMarkup([p('2',{payment_status:'완료'})],{queue:'paid'});
+ assert.equal([...paid.matchAll(/<img class="brand-logo" /g)].length,1);
+});

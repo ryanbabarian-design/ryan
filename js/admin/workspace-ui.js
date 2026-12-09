@@ -1,7 +1,7 @@
 /** Admin list only. All edits, reviews and submissions use existing secured routes. */
 import { buildWorkspace, readWorkspaceFilters, workspaceRoute, workspaceCsv, currentKoreaYear, QUEUES, RESULT_LABELS, WORKSPACE_VERSION } from './workspace-core.js?v=2.9.5';
 import { loadWorkspaceSnapshot } from './workspace-source.js?v=2.9.6';
-import {isPaymentQueue,paymentTableMarkup,paymentPrintMarkup,paymentTotal,validatePaymentSelection} from './payment-report.js?v=2.9.27';
+import {isPaymentQueue,paymentTableMarkup,paymentPrintMarkup,paymentTotal,validatePaymentSelection} from './payment-report.js?v=2.9.28';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>new Intl.NumberFormat('ko-KR').format(Number(v)||0)+'원';
 const scopeLabel=f=>f.year==='all'?'전체 연도':f.year==='unknown'?'접수일 미확인':`${f.year}년`;
@@ -86,7 +86,7 @@ export function createAdminWorkspace({root,store,getState,navigate,nav,notify=()
     popup.opener=null;popup.document.title='지급내역 확인';popup.document.body.textContent='최신 지급상태와 금액을 확인하고 있습니다.';button.disabled=true;
     try{const fresh=await store.getProposals();if(!isHere()||account!==accountKey()||route!==location.hash){popup.close();return;}const confirmed=validatePaymentSelection(selected,fresh,queue);if(popup.closed)return;
       popup.document.open();popup.document.write(paymentPrintMarkup(confirmed,{queue,scope,author}));popup.document.close();
-      popup.document.getElementById('payPrint').onclick=()=>popup.print();popup.document.getElementById('payClose').onclick=()=>popup.close();popup.focus();
+      popup.document.getElementById('payPrint').onclick=async()=>{const images=[...popup.document.querySelectorAll('.brand-logo')];try{await Promise.all(images.map(img=>img.decode()));if(!popup.closed)popup.print();}catch(error){if(!popup.closed)popup.alert('회사 로고를 불러오지 못했습니다. 창을 닫고 다시 인쇄해 주세요.');}};popup.document.getElementById('payClose').onclick=()=>popup.close();popup.focus();
     }catch(error){if(!popup.closed){popup.document.body.textContent=error.message||'지급 내역을 확인하지 못했습니다.';}window.alert(error.message||'지급 내역을 확인하지 못했습니다.');}
     finally{if(button.isConnected)syncPaymentSelection();}
   }
