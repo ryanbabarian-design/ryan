@@ -15,3 +15,24 @@
 .ceo-workspace .ceo-footnote [data-ceo-reviewers-refresh]{margin:3px 0 8px}
 @media(max-width:640px){.ceo-evaluator-grid{grid-template-columns:1fr}.ceo-evaluator-grid>div+div{border-top:1px solid #dce7eb;padding-top:10px}.ceo-evaluator-detail{padding:12px}}
 @media print{[data-ceo-reviewers-refresh]{display:none!important}.ceo-evaluator-detail{break-inside:avoid;background:white}}
+
+/* Individual review is accessible without scrolling to the last column. */
+.ceo-title .ceo-open-review {
+  display:block;width:100%;padding:6px 2px;border:0;background:transparent;
+  text-align:left;font:inherit;color:var(--ceo-ink);cursor:pointer;overflow-wrap:anywhere;
+}
+.ceo-open-review strong {margin:4px 0;font-size:14px;}
+.ceo-open-review span {color:#066967;font-size:12px;font-weight:700;}
+.ceo-open-review:hover strong,.ceo-open-review:focus-visible strong {text-decoration:underline;}
+.ceo-open-review:focus-visible {outline:2px solid var(--ceo-teal);outline-offset:2px;}
+/* Keep the controls within the 360px signature sidebar. */
+.approver-readonly-preview,.approver-review-side,.approver-review-side > .side-card {min-width:0;}
+.approver-review-side,.approver-review-side .secure-approval-action {grid-template-columns:minmax(0,1fr);}
+.approver-review-side .secure-approval-action > * {min-width:0;width:100%;}
+.approver-review-side .secure-approval-action .approval-own-step {min-height:0;}
+.approver-readonly-preview h1 {overflow-wrap:anywhere;}
+@media (max-width:640px) {
+  .ceo-workspace .ceo-table .ceo-title {width:220px;min-width:200px;}
+  .ceo-title .ceo-open-review {max-width:calc(100vw - 150px);}
+  .approver-review-layout {grid-template-columns:minmax(0,1fr);}
+}

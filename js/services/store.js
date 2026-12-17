@@ -40,6 +40,9 @@ function validateAdminContentPatch(patch, reason) {
 function contentSnapshot(row) { return Object.fromEntries(ADMIN_CONTENT_FIELDS.map(key => [key, row[key] ?? (key.endsWith("_amount") ? 0 : "")])); }
 function safeAdminContentRow(row) { const result = clone(row); delete result.edit_pin_hash; delete result.reviewer_id; return result; }
 
+// Direct CEO review matches the signed-in assignment to the record's assigned_user_id.
+const OWN_APPROVAL_COLUMNS = "id,step_id,user_id,email,display_name,department,active";
+
 const PROPOSAL_KEY = "proposal-system:v1:proposals";
 const EMPLOYEE_KEY = "proposal-system:v1:employees";
 const ADMIN_KEY = "proposal-system:v1:admin";
@@ -1173,7 +1176,7 @@ class SupabaseStore {
 
     const [{ data: admin, error: adminError }, { data: assignments, error: assignmentError }] = await Promise.all([
       this.client.from("admins").select("user_id,display_name").eq("user_id", data.user.id).maybeSingle(),
-      this.client.from("approval_assignments").select("id,step_id,email,display_name,department,active").eq("user_id", data.user.id).eq("active", true),
+      this.client.from("approval_assignments").select(OWN_APPROVAL_COLUMNS).eq("user_id", data.user.id).eq("active", true),
     ]);
     if (adminError) throw adminError;
     if (assignmentError && !admin) {
@@ -1204,7 +1207,7 @@ class SupabaseStore {
     const user = data.session.user;
     const [{ data: admin }, { data: assignments, error: assignmentError }] = await Promise.all([
       this.client.from("admins").select("display_name").eq("user_id", user.id).maybeSingle(),
-      this.client.from("approval_assignments").select("id,step_id,email,display_name,department,active").eq("user_id", user.id).eq("active", true),
+      this.client.from("approval_assignments").select(OWN_APPROVAL_COLUMNS).eq("user_id", user.id).eq("active", true),
     ]);
     if (!admin && assignmentError) return null;
     if (!admin && !(assignments || []).length) return null;

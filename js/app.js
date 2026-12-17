@@ -1,5 +1,5 @@
 import { buildCeoRows, filterCeoRows, ceoSelection, assertCeoUnchanged, ceoConfirmation } from "./admin/ceo-inbox-core.js?v=2.9.7";
-import { renderCeoInbox } from "./admin/ceo-inbox-ui.js?v=2.9.7";
+import { renderCeoInbox } from "./admin/ceo-inbox-ui.js?v=2.9.30";
 import { fetchAllPages } from "./reports/report-source.js?v=2.9.6";
 import { mountLegacyScoreEditor } from "./review/legacy-score-ui.js?v=2.9.22";
 import { getScoreCommittee, committeeConfirmation } from "./review/committee-ui.js?v=2.9.22";
@@ -51,7 +51,7 @@ import {
   toProposalCsv,
   WORKFLOW_STATUSES,
 } from "./core.js?v=2.9.15";
-import { createStore } from "./services/store.js?v=2.9.22";
+import { createStore } from "./services/store.js?v=2.9.30";
 import {
   appendImageFiles,
   createImageSelection,
@@ -2589,6 +2589,10 @@ async function renderCeoApprovalInbox() {
       catch(error){historyError=true;source=[];}
     }
     if(location.hash!==requestedRoute||!state.admin||!currentUserHasApprovalRole("대표이사"))return;
+    // Review the same proposal revision shown in the refreshed inbox.
+    state.proposals=proposals;
+    state.approvalInbox=inbox;
+    syncApprovalInboxBadge();
     const all=buildCeoRows(source,proposals);
     ceoReviewRows=view==="pending"?filterCeoRows(all,filters):[];
     main.innerHTML=`${adminPageHeader("대표이사 결재", "상신된 심사결과 확인 → 선택 승인 → 실제 지급은 별도 처리", "inbox")}${renderCeoInbox(all,filters,{historyError})}`;
@@ -2657,10 +2661,12 @@ async function renderApproverReview(id) {
   const permission = resolveApprovalPermission(proposal, state.approvalSteps, records, state.admin?.assignments || []);
   const isTeamLeaderReview = permission?.step?.role_name === "부서장";
   let priorEvaluation = false;
-  try {
-    const history = await store.getV272ApprovalHistory();
-    priorEvaluation = history.some(r=>r.proposal_id===proposal.id && r.role_name==='부서장' && r.can_evaluate);
-  } catch (_) { /* optional V2.7.2 schema not installed */ }
+  if (proposal.legacy_ceo_direct !== true) {
+    try {
+      const history = await store.getV272ApprovalHistory();
+      priorEvaluation = history.some(r=>r.proposal_id===proposal.id && r.role_name==='부서장' && r.can_evaluate);
+    } catch (_) { /* optional V2.7.2 schema not installed */ }
+  }
 
   if(location.hash!==requestedRoute)return;
 
@@ -2669,6 +2675,7 @@ async function renderApproverReview(id) {
       <article class="admin-review-preview approver-readonly-preview"><div class="review-preview-head"><div><strong>${escapeHtml(proposal.proposer_name)}</strong><span>${escapeHtml(proposal.department)} · ${escapeHtml(proposal.category)}제안</span></div>${statusBadge(proposal.review_result)}</div><h1>${escapeHtml(proposal.proposal_no)} · ${escapeHtml(proposal.title)}</h1>${hasLegacyScore(proposal)?`<div class="evaluation-lock-note"><strong>기존 심사 ${Number(proposal.score)}점 · ${escapeHtml(proposal.review_result)} · ${formatCurrency(proposal.award_amount)}</strong><br>과거 확정 총점 등록 후 대표이사에게 직접 상신된 건입니다. 부서장·임원 승인이나 항목별 점수를 새로 만들지 않았습니다.</div>`:""}${contentCorrectionNotice(proposal)}<h2>현재 문제점</h2>${renderRichText(proposal.current_problem)}<h2>개선방안</h2>${renderRichText(proposal.improvement_plan)}<h2>기대효과</h2>${renderRichText(proposal.expected_effect)}<div class="detail-summary-grid approver-review-metrics"><div><small>심사결과</small>${statusBadge(proposal.review_result)}</div><div><small>점수</small><strong>${proposal.score == null ? "-" : `${Number(proposal.score)}점`}</strong></div><div><small>포상금</small><strong>${formatCurrency(proposal.award_amount)}</strong></div><div><small>제안자 예상 효과금액</small><strong>${formatCurrency(proposal.proposer_effect_amount)}</strong></div><div><small>심사 확정 효과금액</small><strong>${formatCurrency(proposal.effect_amount)}</strong></div></div>${proposal.first_evaluation_total != null ? `<div class="section-heading"><div><span class="eyebrow">1ST EVALUATION</span><h2>1차 자기평가</h2><p>제안자가 제출 시 작성한 평가표입니다. 결재자는 점수를 변경하지 않고 참고만 합니다.</p></div></div>${renderEvaluationTable("approver-first", proposal.first_evaluation || {}, { readOnly:true, title:"제안 평가표", subtitle:"1차 평가 · 제안자 자기평가" })}` : (proposal.legacy_first_evaluation_exempt === true ? `<div class="analytics-empty"><strong>기존 심사대기 이관건</strong><br>1차 본인평가 면제 · 2차 팀장평가부터 현행 기준 적용</div>` : `<div class="analytics-empty">1차 평가자료가 없습니다.</div>`)}${proposal.team_leader_evaluation_total != null ? `<div class="section-heading"><div><span class="eyebrow">2ND EVALUATION</span><h2>2차 팀장평가</h2><p>팀장이 평가한 점수입니다.</p></div></div>${renderEvaluationTable("approver-team", proposal.team_leader_evaluation || {}, { readOnly:true, title:"제안 평가표", subtitle:"2차 평가 · 팀장평가" })}` : ""}${proposal.second_evaluation_total != null ? `<div class="section-heading"><div><span class="eyebrow">3RD EVALUATION</span><h2>3차 심사위원 평가</h2><p>심사위원회가 공동으로 확정한 최종 평가입니다.</p></div></div>${renderEvaluationTable("approver-second", proposal.second_evaluation || {}, { readOnly:true, title:"제안 평가표", subtitle:"3차 평가 · 심사위원회 공동평가" })}` : ""}<div class="admin-image-pair"><div><strong>개선 전</strong>${renderImages(proposal.before_images, "개선 전 사진")}</div><div><strong>개선 후</strong>${renderImages(proposal.after_images, "개선 후 사진")}</div></div>${renderAiEffectAnalysis(proposal, null, false, "approverAiEffectAnalysisCard")}</article>
       <aside class="approver-review-side"><section class="side-card"><span class="eyebrow">APPROVAL STATUS</span><h2>전자결재 진행</h2>${hasLegacyScore(proposal)?`<p>과거 심사 총점 확인 → 대표이사 최종결재</p>${renderApprovalProgress(state.approvalSteps.filter(s=>s.role_name==='대표이사'), records,{error:state.approvalStepsError,belowStandard:isBelowStandardClosed(proposal)})}`:renderApprovalProgress(state.approvalSteps, records,{error:state.approvalStepsError,belowStandard:isBelowStandardClosed(proposal)})}</section><section class="side-card"><span class="eyebrow">MY SIGNATURE</span><h2>본인 결재</h2>${renderApprovalAction(permission, proposal.id)}${priorEvaluation ? `<section class="team-leader-evaluation-box" id="v272PriorEvaluation" data-role-name="부서장" data-id="${escapeHtml(proposal.id)}"><h3>기존 승인건 · 2차 팀장평가 보완</h3><p>기존 결재는 유지됩니다. 3차 심사 완료건은 수정할 수 없습니다.</p>${renderEvaluationTable('team',proposal.team_leader_evaluation||{},{title:'2차 팀장평가',subtitle:'기존 승인자 평가'})}<div class="evaluation-lock-note" data-team-evaluation-guide role="status" aria-live="polite"></div><button type="button" class="button button-primary" data-action="v272-save-prior-evaluation" data-id="${escapeHtml(proposal.id)}">2차 평가점수 저장</button></section>` : ''}</section></aside>
     </section>`;
+  if (proposal.legacy_ceo_direct === true) window.scrollTo({top:0,left:0,behavior:"instant"});
   // Historical-approval editor is separate from the regular approval form.
   if (priorEvaluation) updateEvaluationTotalFromForm($("#v272PriorEvaluation"), "team");
   await hydrateAiEffectAnalysis(proposal, false, "approverAiEffectAnalysisCard");
